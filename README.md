@@ -9,6 +9,10 @@ Agents in planning and discovery phases emit long, structured output.
 Replying to five different parts of it today means writing one giant synthesized message or five serial round trips.
 This extension adds a third option: an annotation overlay where you mark spans and jot notes as you read, then deliver everything at once.
 
+![pi-annotations demo](assets/annotate-demo.gif)
+
+![Annotation overlay with two marked spans and a note being written](assets/annotate-overlay.png)
+
 ## Install
 
 ```bash
@@ -52,6 +56,8 @@ Note: refreshing on read means idle users never time out - is that intended?
 > Delete the legacy /v1/auth endpoint once the migration ships.
 Note: keep it behind a flag for one release instead of deleting outright
 ```
+
+![The delivered batch in the transcript](assets/annotate-batch.png)
 
 If the agent is still running when you send, the batch is queued as a follow-up automatically.
 

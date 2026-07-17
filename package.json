@@ -25,11 +25,13 @@
 	"pi": {
 		"extensions": [
 			"./annotate.ts"
-		]
+		],
+		"image": "https://raw.githubusercontent.com/patelparth3/pi-annotations/main/assets/annotate-overlay.png"
 	},
 	"files": [
 		"annotate.ts",
 		"README.md",
-		"LICENSE"
+		"LICENSE",
+		"assets"
 	]
 }
