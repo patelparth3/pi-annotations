@@ -1,8 +1,10 @@
 {
 	"name": "pi-annotations",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Review long pi responses PR-style: mark line spans, attach notes, and send them as one quote-anchored batch",
-	"keywords": ["pi-package"],
+	"keywords": [
+		"pi-package"
+	],
 	"license": "MIT",
 	"author": "Parth Patel",
 	"repository": {
@@ -21,7 +23,13 @@
 		"test": "node test/annotate.test.mjs"
 	},
 	"pi": {
-		"extensions": ["./annotate.ts"]
+		"extensions": [
+			"./annotate.ts"
+		]
 	},
-	"files": ["annotate.ts", "README.md", "LICENSE"]
+	"files": [
+		"annotate.ts",
+		"README.md",
+		"LICENSE"
+	]
 }
