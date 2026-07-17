@@ -1,0 +1,20 @@
+{
+	"name": "pi-annotations",
+	"version": "1.0.0",
+	"description": "Review long pi responses PR-style: mark line spans, attach notes, and send them as one quote-anchored batch",
+	"keywords": ["pi-package"],
+	"license": "MIT",
+	"author": "Parth Patel",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/patelparth3/pi-annotations.git"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-tui": "*"
+	},
+	"pi": {
+		"extensions": ["./annotate.ts"]
+	},
+	"files": ["annotate.ts", "README.md", "LICENSE"]
+}
