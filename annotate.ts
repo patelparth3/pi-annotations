@@ -21,6 +21,11 @@ interface Annotation {
 	note: string;
 }
 
+interface Draft {
+	annotations: Annotation[];
+	cursor: number;
+}
+
 type Mode = "nav" | "span" | "note";
 
 interface Row {
@@ -29,6 +34,11 @@ interface Row {
 }
 
 const GUTTER = 4;
+
+// Quotes exist to locate a passage in the agent's own message, not to
+// duplicate it - spans past these bounds are anchored by their edges.
+const MAX_QUOTE_LINES = 4;
+const MAX_QUOTE_CHARS = 300;
 
 /**
  * Word wrap that hard-splits words longer than width. Rows built from this are
@@ -74,20 +84,34 @@ export function formatAnnotations(
 	messageText: string,
 ): string {
 	const lines = messageText.replace(/\r\n/g, "\n").split("\n");
+	let truncated = false;
 	const body = annotations
 		.map((a, i) => {
-			const quote = lines
-				.slice(a.start, a.end + 1)
-				.map((l) => `> ${l}`)
-				.join("\n");
-			return `[${i + 1}/${annotations.length}] You wrote:\n${quote}\n\nMy note: ${a.note}`;
+			const span = lines.slice(a.start, a.end + 1);
+			const totalChars = span.reduce((n, l) => n + l.length, 0);
+			let quoteLines: string[];
+			if (span.length <= MAX_QUOTE_LINES && totalChars <= MAX_QUOTE_CHARS) {
+				quoteLines = span;
+			} else if (span.length >= 3) {
+				truncated = true;
+				quoteLines = [...span.slice(0, 2), "…", span[span.length - 1]!];
+			} else {
+				truncated = true;
+				quoteLines = span.map((l) =>
+					l.length > 200 ? `${l.slice(0, 200)} …` : l,
+				);
+			}
+			const quote = quoteLines.map((l) => `> ${l}`).join("\n");
+			return `[${i + 1}]\n${quote}\nNote: ${a.note}`;
 		})
-		.join("\n\n---\n\n");
-	return (
-		`${annotations.length} anchored comment(s) on your last message. ` +
-		`Each comment quotes the exact passage it refers to. Address each one; ` +
-		`if comments conflict, point out the conflict instead of choosing silently.\n\n${body}`
-	);
+		.join("\n\n");
+	const header =
+		`${annotations.length} comment(s) on your last message - each quote anchors the comment below it. ` +
+		"Address each by number and flag any conflicts." +
+		(truncated
+			? " Long quotes are truncated with …; the full text is in your message above."
+			: "");
+	return `${header}\n\n${body}`;
 }
 
 export class AnnotateOverlay implements Component, Focusable {
@@ -111,7 +135,6 @@ export class AnnotateOverlay implements Component, Focusable {
 	private editing: number | null = null;
 	private annotations: Annotation[] = [];
 	private noteInput = new Input();
-	private escArmed = false;
 	private hint: string | null = null;
 
 	private rows: Row[] = [];
@@ -124,13 +147,28 @@ export class AnnotateOverlay implements Component, Focusable {
 		theme: Theme,
 		messageText: string,
 		done: (result: Annotation[] | null) => void,
+		draft?: Draft,
 	) {
 		this.tui = tui;
 		this.theme = theme;
 		this.lines = messageText.replace(/\r\n/g, "\n").split("\n");
 		this.done = done;
+		if (draft) {
+			this.annotations = draft.annotations.map((a) => ({ ...a }));
+			this.cursor = Math.min(
+				Math.max(0, draft.cursor),
+				this.lines.length - 1,
+			);
+		}
 		this.noteInput.onSubmit = (value) => this.commitNote(value);
 		this.noteInput.onEscape = () => this.cancelNote();
+	}
+
+	getDraftState(): Draft {
+		return {
+			annotations: this.annotations.map((a) => ({ ...a })),
+			cursor: this.cursor,
+		};
 	}
 
 	handleInput(data: string): void {
@@ -188,8 +226,12 @@ export class AnnotateOverlay implements Component, Focusable {
 			} else {
 				this.hint = "no annotation on this line";
 			}
+		} else if (this.mode === "nav" && data === "C") {
+			if (this.annotations.length > 0) {
+				this.hint = `cleared ${this.annotations.length} annotation(s)`;
+				this.annotations = [];
+			}
 		}
-		if (data !== "\x1b") this.escArmed = false;
 		this.tui.requestRender();
 	}
 
@@ -299,7 +341,7 @@ export class AnnotateOverlay implements Component, Focusable {
 		else if (this.mode === "note") help = "type note · enter save · esc cancel";
 		else if (this.annotationAt(this.cursor) >= 0)
 			help =
-				"i/enter edit note · x delete note · v span · shift+enter/S send · esc";
+				"i/enter edit · x delete · C clear · v span · shift+enter/S send · esc";
 		else
 			help = "j/k move · v span · i/enter note · shift+enter/S send · esc";
 		out.push(boxLine(` ${theme.fg("dim", help)}`));
@@ -359,12 +401,7 @@ export class AnnotateOverlay implements Component, Focusable {
 			this.anchor = null;
 			return;
 		}
-		if (this.annotations.length === 0 || this.escArmed) {
-			this.done(null);
-			return;
-		}
-		this.escArmed = true;
-		this.hint = `press esc again to discard ${this.annotations.length} annotation(s)`;
+		this.done(null);
 	}
 
 	private openNote(): void {
@@ -417,7 +454,9 @@ export class AnnotateOverlay implements Component, Focusable {
 	}
 }
 
-function lastAssistantText(ctx: ExtensionContext): string | null {
+function lastAssistantTarget(
+	ctx: ExtensionContext,
+): { id: string; text: string } | null {
 	const branch = ctx.sessionManager.getBranch();
 	for (let i = branch.length - 1; i >= 0; i--) {
 		const entry = branch[i]!;
@@ -429,25 +468,38 @@ function lastAssistantText(ctx: ExtensionContext): string | null {
 			.filter((c): c is { type: "text"; text: string } => c.type === "text")
 			.map((c) => c.text)
 			.join("\n");
-		if (text.trim()) return text;
+		if (text.trim()) return { id: entry.id, text };
 	}
 	return null;
 }
 
 export default function (pi: ExtensionAPI) {
+	// Per-message draft state kept in memory for the session, so an annotation
+	// session can span multiple overlay opens without re-marking anything.
+	const drafts = new Map<string, Draft>();
+
 	const launch = async (ctx: ExtensionContext) => {
 		if (ctx.mode !== "tui") {
 			ctx.ui.notify("annotate requires the TUI", "warning");
 			return;
 		}
-		const text = lastAssistantText(ctx);
-		if (!text) {
+		const target = lastAssistantTarget(ctx);
+		if (!target) {
 			ctx.ui.notify("no assistant message with text to annotate", "warning");
 			return;
 		}
+		let overlay: AnnotateOverlay | undefined;
 		const result = await ctx.ui.custom<Annotation[] | null>(
-			(tui, theme, _keybindings, done) =>
-				new AnnotateOverlay(tui, theme, text, done),
+			(tui, theme, _keybindings, done) => {
+				overlay = new AnnotateOverlay(
+					tui,
+					theme,
+					target.text,
+					done,
+					drafts.get(target.id),
+				);
+				return overlay;
+			},
 			{
 				overlay: true,
 				overlayOptions: {
@@ -458,8 +510,21 @@ export default function (pi: ExtensionAPI) {
 				},
 			},
 		);
-		if (!result || result.length === 0) return;
-		const message = formatAnnotations(result, text);
+		if (!result || result.length === 0) {
+			const state = overlay?.getDraftState();
+			if (state && state.annotations.length > 0) {
+				drafts.set(target.id, state);
+				ctx.ui.notify(
+					`draft saved - ${state.annotations.length} annotation(s); reopen with ctrl+shift+a`,
+					"info",
+				);
+			} else {
+				drafts.delete(target.id);
+			}
+			return;
+		}
+		drafts.delete(target.id);
+		const message = formatAnnotations(result, target.text);
 		if (ctx.isIdle()) {
 			pi.sendUserMessage(message);
 		} else {
